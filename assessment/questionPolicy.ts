@@ -351,7 +351,8 @@ function schedulingAnswerCouldChange(record: AssessmentRecord, evidence: string)
   if (mixed || involved || simple) return false;
   const external = /\bexternal\b/i.test(text);
   const internal = /\binternal\b/i.test(text);
-  if (internal && !external && span.low === 12 && span.high === 12) return false;
+  // No approved rate depends on how involved a set of internal bookings is.
+  if (internal && !external) return false;
   return true;
 }
 

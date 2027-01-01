@@ -66,7 +66,7 @@ export function pictureFrom(record: AssessmentRecord): WorkPicture {
   else if (routineLanguage || chasing) projectDepth = 'routine';
 
   const emailHandlingDescribed =
-    /more than triage|includes triage|filters emails|flags matters|responds to routine/i.test(evidence) ||
+    /more than triage|includes triage|actionable share stated|filters emails|flags matters|responds to routine/i.test(evidence) ||
     (record.statements ?? []).some((statement) =>
       statement.text.split(/,| and /i).some(
         (clause) =>
@@ -143,6 +143,9 @@ function headlineFor(role: RecommendedRole, hypothesis: SupportHypothesis): stri
   if (role === 'Operations Coordinator') return 'Operations Coordinator';
   if (hypothesis.blend?.includes('operations') && hypothesis.blend.includes('project')) {
     return 'Project and operations coordination in one remit';
+  }
+  if (hypothesis.blend?.includes('executive') && hypothesis.blend.includes('operations')) {
+    return 'Executive support and operations coordination in one remit';
   }
   return 'Executive and project support in one remit';
 }

@@ -81,19 +81,20 @@ describe('workload reading', () => {
     expect(scheduling?.note).toMatch(/range is kept/i);
   });
 
-  it('uses the 15–20 minute internal total only for a single count of 12', () => {
-    const exact = createEmptyRecord();
-    exact.executive.responsibilities = explicitFact(['Diary management'], 'diary');
-    exact.workload.evidence = [{ id: 'e1', text: 'About 12 meetings a week. Internal meetings.' }];
-    expect(assessWorkload(exact)?.components.find((item) => item.id === 'scheduling')).toMatchObject({ lowMinutes: 15, highMinutes: 20 });
+  it('uses the 15–20 minute internal allowance for one meeting with 12 people, not for 12 meetings', () => {
+    const one = createEmptyRecord();
+    one.workload.evidence = [{ id: 'e1', text: 'Group meeting: about 1 meetings a week, 12 internal people in each.' }];
+    expect(assessWorkload(one)?.components.find((item) => item.id === 'group-meeting')).toMatchObject({ status: 'benchmark', lowMinutes: 15, highMinutes: 20, period: 'week' });
 
-    const range = createEmptyRecord();
-    range.executive.responsibilities = explicitFact(['Diary management'], 'diary');
-    range.workload.evidence = [{ id: 'e1', text: 'About 10–15 meetings a week. Internal meetings.' }];
-    const component = assessWorkload(range)?.components.find((item) => item.id === 'scheduling');
-    expect(component?.status).toBe('unquantified');
-    expect(component?.lowMinutes).toBeNull();
-    expect(component?.note).toMatch(/10–15/);
+    for (const count of ['12', '10–15']) {
+      const many = createEmptyRecord();
+      many.executive.responsibilities = explicitFact(['Diary management'], 'diary');
+      many.workload.evidence = [{ id: 'e1', text: `About ${count} meetings a week. Internal meetings.` }];
+      const component = assessWorkload(many)?.components.find((item) => item.id === 'scheduling');
+      expect(component?.status).toBe('unquantified');
+      expect(component?.lowMinutes).toBeNull();
+      expect(component?.note).toContain(count);
+    }
   });
 
   it('does not apply the inbox anchor to a range that crosses the 80–150 band', () => {
