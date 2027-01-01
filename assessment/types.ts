@@ -65,7 +65,7 @@ export interface WorkComponent {
   /** Set only when an approved rule gives a range. Provisional ranges stay out of the subtotal. */
   lowMinutes: number | null;
   highMinutes: number | null;
-  period: 'day' | 'week' | null;
+  period: 'day' | 'week' | 'month' | null;
   note: string;
 }
 

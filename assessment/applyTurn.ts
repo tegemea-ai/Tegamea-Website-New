@@ -1,6 +1,7 @@
 import { essentialGaps, type EssentialGap } from './coverage';
 import { recommendRole } from './role/recommend';
 import { assessWorkload } from './workload/assess';
+import { actionableShare, groupMeeting, meetingLength, periodFor } from './workload/evidence';
 import { interpretReply } from './contextReply';
 import { formatSpan, meetingQuantity, quantityBefore, type QuantitySpan } from './workload/counts';
 import {
@@ -868,15 +869,13 @@ function pushEvidence(record: AssessmentRecord, note: string): void {
 
 function meetingNote(span: QuantitySpan, text: string, pending?: string): string {
   const amount = formatSpan(span);
+  const period = periodFor(text, 'meetings?');
   const describesOwnLoad = /\b(i have|i've got|i’ve got|i attend|i sit in)\b/i.test(text);
   const saysArranged = /\b(arrang\w+|schedul\w+)\b/i.test(text);
   if (describesOwnLoad && pending !== 'diary-depth' && !saysArranged) {
-    return `About ${amount} meetings a week were described, and the assistant's share of that volume was not confirmed.`;
+    return `About ${amount} meetings a ${period ?? 'week'} were described, and the assistant's share of that volume was not confirmed.`;
   }
-  const frame = text.match(/\b(?:a|per|each)\s+(day|week|month)\b/i);
-  if (frame) return `About ${amount} meetings a ${frame[1].toLowerCase()}.`;
-  if (/\bweekly\b/i.test(text)) return `About ${amount} meetings a week.`;
-  if (/\bdaily\b/i.test(text)) return `About ${amount} meetings a day.`;
+  if (period) return `About ${amount} meetings a ${period}.`;
   if (pending === 'diary-depth') return `About ${amount} meetings in a typical week.`;
   return `About ${amount} meetings. The timeframe was not stated.`;
 }
@@ -955,15 +954,20 @@ function evidenceFromText(text: string, pending?: string): string[] {
   const notes: string[] = [];
   const emails = quantityBefore(text, 'emails?');
   if (emails) {
-    notes.push(`Inbox volume mentioned: about ${formatSpan(emails)} emails.`);
+    const period = periodFor(text, 'emails?');
+    notes.push(`Inbox volume mentioned: about ${formatSpan(emails)} emails${period ? ` a ${period}` : ''}.`);
     if (!/\b(triage|draft|repl\w*|respond|filter|flag)\b/i.test(text)) {
       notes.push('The email count is incoming volume, not the number that need drafting.');
     }
   } else if (/\b(high[- ]volume inbox|inbox is (?:huge|busy|enormous)|lots of emails)\b/i.test(text)) {
     notes.push('Inbox described as high volume. No exact count was given.');
   }
-  if (/\btriage\b/i.test(text)) notes.push('Inbox handling includes triage.');
-  if (/\b(full(?:y)? manage|manage the inbox|not just triage|needs? (?:a |someone to )?reply)\b/i.test(text)) {
+  if (/\btriag(?:e[sd]?|ing)\b/i.test(text)) notes.push('Inbox handling includes triage.');
+  const inboxDiscussed = /\b(emails?|inbox|messages)\b/i.test(text) || pending === 'inbox-depth' || pending === 'inbox-handling';
+  const share = inboxDiscussed ? actionableShare(text) : null;
+  if (share) notes.push(`Actionable share stated: about ${formatSpan(share)}%.`);
+  const replyIsTheShare = share != null && !/\b(full(?:y)? manage|manage the inbox|not just triage)\b/i.test(text);
+  if (!replyIsTheShare && /\b(full(?:y)? manage|manage the inbox|not just triage|needs? (?:a |someone to )?reply)\b/i.test(text)) {
     notes.push('Inbox described as more than triage.');
   }
   if (/\bexternal\b/i.test(text) && /\b(meetings?|clients?)\b/i.test(text)) notes.push('Coordinates external client meetings.');
@@ -982,19 +986,33 @@ function evidenceFromText(text: string, pending?: string): string[] {
   if (/\b(regular part of the week|mostly colleagues|mostly chasing)\b/i.test(text)) {
     notes.push('Project coordination described in more detail.');
   }
-  if (/\b(full note|actions afterwards|attend(?:s|ing)? the meeting)\b/i.test(text)) {
-    notes.push('Minutes described as a full note or actions afterwards.');
+  const minutesDiscussed = pending === 'minutes-depth' || pending === 'minutes-clarify' || /\b(minute[- ]taking|(?:the|take|taking|meeting|full|write|prepare) minutes|notes?)\b/i.test(text);
+  const length = meetingLength(text);
+  const often = length?.meetings != null && length.period ? `, ${length.meetings} times a ${length.period}` : '';
+  if (/\b(actions? (?:afterwards|only)|(?:just|only) (?:the )?actions?)\b/i.test(text) && (minutesDiscussed || /\bmeetings?\b/i.test(text))) {
+    notes.push('Minutes described as actions afterwards.');
+  } else if (/\b(full (?:(?:written|detailed|formal|manual) )?(?:notes?|minutes)|detailed minutes)\b/i.test(text)) {
+    notes.push(`Minutes described: full note${length ? ` for a ${length.hours} hour meeting${often}` : ''}.`);
+  } else if (minutesDiscussed && /\battend(?:s|ing)? the meeting\b/i.test(text)) {
+    notes.push('Minutes described, with someone in the meeting. The type of note was not stated.');
   }
+  if (length) notes.push(`Meeting length stated: ${length.hours} hours${often}.`);
   if (/\b(onboarding|supplier)\w*\b/i.test(text) && /\b(regular|each week|weekly|seasonal|every month)\b/i.test(text)) {
     notes.push('Operational coordination described as regular or seasonal.');
   }
-  const meetings = meetingQuantity(text);
-  if (meetings) notes.push(meetingNote(meetings, text, pending));
+  const group = groupMeeting(text);
+  if (group) {
+    const scope = group.scope === 'unknown' ? '' : `${group.scope} `;
+    notes.push(`Group meeting: about ${group.meetings} meetings${group.period ? ` a ${group.period}` : ''}, ${group.people} ${scope}people in each.`);
+  }
+  const meetings = meetingQuantity(group ? group.rest : text);
+  if (meetings) notes.push(meetingNote(meetings, group ? group.rest : text, pending));
   const invoices = quantityBefore(text, 'invoices?');
   if (invoices) notes.push(`Invoice volume mentioned: about ${formatSpan(invoices)} invoices.`);
   const documents = text.match(/\b(\d{1,3})\s+(simple|standard|complex|substantial)\s+documents?\b/i);
   if (documents) {
-    const frame = /\b(?:a|per|each)\s+week\b/i.test(text) ? ' a week' : '';
+    const period = periodFor(text, 'documents?');
+    const frame = period ? ` a ${period}` : '';
     notes.push(`Document preparation: about ${documents[1]} ${documents[2].toLowerCase()} documents${frame}.`);
   }
   return notes;
